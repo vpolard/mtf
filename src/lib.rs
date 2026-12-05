@@ -1,11 +1,16 @@
-pub mod error;
-pub use error::Error;
 pub(crate) mod tools;
+pub(crate) mod parser;
+pub(crate) mod store;
+pub(crate) mod error;
 
-pub fn parse(path: &str) -> Result<(), Error> {
+pub(crate) use parser::Parser;
+pub use error::Error;
+pub use store::Store;
+
+pub fn parse(path: &str) -> Result<Store, Error> {
     tools::check_file_ext(path)?;
     let bytes = std::fs::read(path)?;
-    println!("{:?}", bytes);
-    Ok(())
+    let mut parser = Parser::new(bytes);
+    parser.parse()?;
+    Ok(Store::from(parser))
 }
-

@@ -6,6 +6,7 @@ pub enum Error {
     FileNotFound,
     PermissionDenied,
     IsADirectory,
+    InvalidSyntax(usize, usize),
     Unknown,
 }
 

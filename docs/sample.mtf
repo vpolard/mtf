@@ -1,10 +1,10 @@
 # Minimal Type Format
 
 [section]
-string: str = "content"
-signed: i32 = 42			# i8, i16, i32, i64 or i128
-unsigned: u32 = 42			# u8, u16, u32, u64 or u128
-float: f64 = 0.42			# f32 or f64
-boolean: bool = true		# true or false
+string = "content"
+signed = 42
+unsigned = 42
+float = 0.42
+boolean = true
 
-[section.sub]				# Would be invalid if [section] has a 'sub' key
+[section.sub]	# Would be invalid if [section] has a 'sub' key
