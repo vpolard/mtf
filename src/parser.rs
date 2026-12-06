@@ -38,6 +38,7 @@ impl Token {
     }
 }
 
+#[derive(PartialEq)]
 enum Label {
     None,
     Section,
@@ -71,32 +72,34 @@ pub struct Parser {
 
 impl Parser {
 
-    pub fn new(_bytes: Vec<u8>) -> Self {
+    pub fn new(bytes: Vec<u8>) -> Self {
         Self {
             bytes,
-            pos: usize,
+            pos: 0,
             state: State::Neutral,
             token: Token::new(),
-            arena: Vec::new(),
             sections: Vec::new(),
+            values: Vec::new(),
             track: (1, 1),
         }
     } 
 
     pub fn parse(&mut self) -> Result<(), Error> {
-        for byte in &self.bytes {
-            match byte {
+        let len = self.bytes.len();
+        while self.pos < len {
+            match self.bytes[self.pos] {
                 b'[' => self.handle_open_square_bracket()?,
                 b']' => self.handle_close_square_bracket()?,
                 b'\n' => self.handle_newline()?,
                 b'\t' | b' ' => self.handle_whitespace()?,
-                b'=' => handle_equal()?,
+                b'=' => self.handle_equal()?,
                 b'#' => self.handle_hashtag()?,
                 b'.' => self.handle_dot()?,
-                _ => handle_default()?,
+                _ => self.handle_default()?,
             }
             self.pos += 1;
         }
+        Ok(())
     }
 
     // ----------------------------------------------------------
@@ -108,7 +111,7 @@ impl Parser {
                 self.token.label = Label::Section;
             }
             State::String | State::Comment => (),
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
@@ -120,14 +123,14 @@ impl Parser {
                 // TODO UNFINISHED
             }
             State::String | State::Comment => (),
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
 
     fn handle_whitespace(&mut self) -> Result<(), Error> {
         match self.state {
-            State::Section => self.syntax_error(),
+            State::Section => return self.syntax_error(),
             State::Key => self.state = State::PostKey,
             State::Value => {
                 self.build_token()?;
@@ -141,9 +144,9 @@ impl Parser {
     fn handle_hashtag(&mut self) -> Result<(), Error> {
         match self.state {
             State::Neutral => self.state = State::Comment,
-            State::String || State::Comment => (),
+            State::String | State::Comment => (),
             State::PostValue => self.state = State::Comment,
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
@@ -152,7 +155,7 @@ impl Parser {
         match self.state {
             State::Key | State::PostKey => self.state = State::PreValue,
             State::String | State::Comment => (),
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
@@ -163,7 +166,7 @@ impl Parser {
             State::Value => self.update_label()?,
             State::Section | State::String | State::Comment => (),
             State::PostValue => self.syntax_error()?,
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
@@ -172,12 +175,12 @@ impl Parser {
     fn handle_newline(&mut self) -> Result<(), Error> {
         match self.state {
             State::Neutral => (),
-            State::Value  {
+            State::Value => {
                 self.build_token()?;
                 self.end_line();
             } 
             State::PostValue | State::Comment => self.end_line(),
-            _ => self.syntax_error(),
+            _ => return self.syntax_error(),
         }
         Ok(())
     }
@@ -191,7 +194,7 @@ impl Parser {
             }
             State::Section => self.check_section_charset()?,
             State::Key => self.check_key_charset()?,
-            State::PostKey => self.syntax_error()?,
+            State::PostKey | State::PostValue => return self.syntax_error(),
             State::PreValue => {
                 self.token.slice.0 = self.pos;
                 self.update_label()?;
@@ -210,12 +213,7 @@ impl Parser {
     }
 
     fn build_token(&mut self) -> Result<(), Error> {
-        self.token.slice.1 = self.pos;
-        if self.token.label == Label::Section {
-            self.
-            self.sections.push(self.arena.len() - 1);
-        } 
-        self.token = Token::new();
+        Ok(()) // TODO
     }
 
     fn end_line(&mut self) {
@@ -228,8 +226,8 @@ impl Parser {
         if (self.bytes[self.pos] > b'0' && self.bytes[self.pos] < b'9') ||
             (self.bytes[self.pos] > b'a' && self.bytes[self.pos] < b'z') ||
             (self.bytes[self.pos] > b'A' && self.bytes[self.pos] < b'Z') ||
-            (self.bytes[self.pos] == b'.' || self.bytes[self.pos] == b'-' self.bytes[self.pos] == b'_') {
-            Ok(())
+            (self.bytes[self.pos] == b'.' || self.bytes[self.pos] == b'-' || self.bytes[self.pos] == b'_') {
+            return Ok(());
         }
         Err(Error::InvalidSyntax(self.track.0, self.track.1))
     }
@@ -239,45 +237,47 @@ impl Parser {
             (self.bytes[self.pos] > b'a' && self.bytes[self.pos] < b'z') ||
             (self.bytes[self.pos] > b'A' && self.bytes[self.pos] < b'Z') ||
             (self.bytes[self.pos] == b'-' || self.bytes[self.pos] == b'_') {
-            Ok(()) 
+            return Ok(());
         }
         Err(Error::InvalidSyntax(self.track.0, self.track.1))
     }
     
-    fn update_label(&self) -> Result<(), Error> {
+    fn update_label(&mut self) -> Result<(), Error> {
         match self.token.label {
             Label::None => {
                 match self.bytes[self.pos] {
                     b'[' => self.token.label = Label::Section,
                     b'"' => self.token.label = Label::String,
                     b'-' => self.token.label = Label::SignedInteger,
-                    b'0'..(b'9' + 1) => self.token.label = Label::UnsignedInteger,
+                    b'0'..=b'9' => self.token.label = Label::UnsignedInteger,
                     b't' | b'f' => self.token.label = Label::Boolean,
-                    _ => self.syntax_error(),
+                    _ => return self.syntax_error(),
                 }
             }
             Label::Section => (),
             Label::SignedInteger => {
                 match self.bytes[self.pos] {
-                    b'0'..(b'9' + 1) => (),
+                    b'0'..=b'9' => (),
                     b'.' | b'e' | b'E' => self.token.label = Label::FloatingPoint,
-                    _ => self.syntax_error(),
+                    _ => return self.syntax_error(),
                 }
             }
             Label::UnsignedInteger => {
                 match self.bytes[self.pos] {
-                    b'0'..(b'9' + 1) => (),
+                    b'0'..=b'9' => (),
                     b'.' | b'e' | b'E' => self.token.label = Label::FloatingPoint,
-                    _ => self.syntax_error(),
+                    _ => return self.syntax_error(),
                 }
             }
             Label::FloatingPoint => {
                 match self.bytes[self.pos] {
-                    b'0'..(b'9' + 1) => (),
-                    _ => self.syntax_error(),
+                    b'0'..=b'9' => (),
+                    _ => return self.syntax_error(),
                 }
             }
             Label::String => (),
+            Label::Boolean => todo!(),
         }
+        Ok(())
     }
 }
